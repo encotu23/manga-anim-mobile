@@ -252,16 +252,21 @@ async function send() {
       if (!same(remote.data.model, CH.model)) { sending = false; return conflict(remote); }
       base = remote.data; SHA = remote.sha;         // ha cambiato solo lo stato della guida: si va avanti
     }
-    const next = {...base, model: W, marks: [...(base.marks || []), ...MARKS], phone_time: new Date().toISOString()};
+    // si manda una COPIA: W resta lo stesso oggetto (la scheda aperta continua a modificarlo) e quello che
+    // scrivi mentre salva resta "da salvare" e parte subito dopo
+    const sentMarks = MARKS.slice();
+    const next = {...base, model: structuredClone(W), marks: [...(base.marks || []), ...sentMarks], phone_time: new Date().toISOString()};
     const r = await gh("PUT", `/repos/${CFG.repo}/contents/${CH.id}/chapter.json`,
       {message: `Telefono: ${next.series} ${next.chapter}`, content: textToB64(JSON.stringify(next, null, 1)), sha: SHA});
-    CH = next; SHA = r.content.sha; W = structuredClone(CH.model); MARKS = []; lastErr = "";
-    store.del("draft_" + CH.id);
+    CH = next; SHA = r.content.sha; MARKS = MARKS.filter(m => !sentMarks.includes(m)); lastErr = "";
+    if (dirty()) draftSave(); else store.del("draft_" + CH.id);
   } catch (e) {
     lastErr = e.status === 409 ? "Il capitolo e' cambiato mentre salvavo: tocca Riprova." : e.message;
     if (e.auth) { sending = false; return setup(e.message); }
   }
-  sending = false; status(); render();
+  sending = false; status();
+  if ($("#sheet").hidden) render();            // la scheda aperta non si ridisegna mentre scrivi
+  if (dirty() && !lastErr) { clearTimeout(timer); timer = setTimeout(send, 1500); }
 }
 function conflict(remote) {
   openSheet(`<div class="shead"><b>Tempi o dialoghi cambiati anche sul PC</b></div>
@@ -297,7 +302,10 @@ async function refreshIfIdle() {
   if (!CH || dirty() || sending || !$("#sheet").hidden) return;
   try { const r = await getJson(`${CH.id}/chapter.json`); if (r.sha !== SHA && r.data) { CH = r.data; SHA = r.sha; W = structuredClone(CH.model); render(); status(); } } catch {}
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (dirty()) send(); else refreshIfIdle(); } });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { draftSave(); if (dirty()) send(); }     // app chiusa o cambiata: salva subito
+  else if (dirty()) send(); else refreshIfIdle();
+});
 window.addEventListener("online", () => { if (dirty()) send(); });
 
 /* ---------------- Cosa fare ora (stato mandato dal PC) ---------------- */
@@ -450,11 +458,12 @@ async function renderScene(top) {
   $("#close").onclick = () => { closeSheet(); render(); };
   $("#prevS").onclick = () => { cur--; renderScene(true); };
   $("#nextS").onclick = () => { cur++; renderScene(true); };
-  $("#nota").onchange = e => { s.nota = e.target.value.trim(); changed(); };
+  $("#nota").oninput = e => { s.nota = e.target.value.trim(); changed(); };
   $("#addLine").onclick = () => { const last = s.lines.filter(l => l.who !== "SFX").pop(); s.lines.push({who: last ? last.who : (W.cast[0] || "?"), text: "", note: "", pos: "ON"}); renderScene(); setTimeout(() => { const t = $(`#text-${s.lines.length - 1}`); if (t) t.focus(); }, 50); };
-  $("#sheet").querySelectorAll("[data-f]").forEach(el => el.onchange = () => {
-    const l = s.lines[+el.dataset.k]; l[el.dataset.f] = el.value.trim(); changed();
-    if (el.dataset.f === "who") renderScene();
+  $("#sheet").querySelectorAll("[data-f]").forEach(el => {
+    const upd = () => { const l = s.lines[+el.dataset.k]; l[el.dataset.f] = el.value.trim(); changed(); };
+    if (el.tagName === "SELECT") el.onchange = () => { upd(); if (el.dataset.f === "who" || el.dataset.f === "pos") renderScene(); };
+    else el.oninput = upd;                       // ogni lettera, non solo quando il campo perde il fuoco
   });
   $("#sheet").querySelectorAll("[data-m]").forEach(el => el.onclick = () => {
     const k = +el.dataset.k, m = el.dataset.m;
@@ -500,7 +509,11 @@ function setup(msg) {
   $("#setupForm").onsubmit = async e => {
     e.preventDefault();
     CFG = {repo: $("#repo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/$/, ""), token: $("#token").value.trim()};
-    try { await gh("GET", `/repos/${CFG.repo}`); store.set("cfg", CFG); await start(); }
+    try {
+      const info = await gh("GET", `/repos/${CFG.repo}`);
+      if (info.permissions && !info.permissions.push) return setup("Il token vede il repository ma non puo' leggere e scrivere i file: su GitHub dagli il permesso «Contents: Read and write».");
+      store.set("cfg", CFG); await start();
+    }
     catch (err) { setup(err.status === 404 ? "Repository non trovato o token senza accesso." : err.message); }
   };
 }
@@ -509,7 +522,8 @@ async function start(id) {
   try {
     await loadIndex();
     if (!INDEX.length) { $("#top").hidden = true; $("#tabs").hidden = true;
-      $("#view").innerHTML = `<div class="card note">Ancora nessun capitolo: sul PC apri un capitolo nel programma (Impostazioni › Telefono configurato) e torna qui.</div>`; return; }
+      $("#view").innerHTML = `<div class="card form"><p class="note" style="margin:0">Nessun capitolo in <b>${esc(CFG.repo)}</b>. Se il PC ha gia' sincronizzato, controlla che il repository sia lo stesso del PC e che il token del telefono abbia «Contents: Read and write» su questo repository.</p>
+        <div class="acts"><button class="btn primary" onclick="start()">Ricarica</button><button class="btn" onclick="setup()">Token e repository</button></div></div>`; return; }
     const want = id || store.get("chapter", null);
     await openChapter(INDEX.some(c => c.id === want) ? want : INDEX[INDEX.length - 1].id);
     $("#top").hidden = false; $("#tabs").hidden = false;
