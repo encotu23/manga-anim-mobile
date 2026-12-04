@@ -576,9 +576,9 @@ function viewPulizia() {
         </div>
       </div>`).join("")}</div>`
     : `<div class="card note" style="margin-top:10px">Niente da pulire in questo capitolo. Il PC prepara le immagini da solo quando «Lavoro da remoto» e' acceso (se la pulizia non e' stata saltata in Cosa fare ora). Le scene gia' pulite spariscono da qui.</div>`}
-    <details class="card" style="margin-top:10px"><summary class="lab">Prompt (anche per creare le Gem)</summary>
+    <details class="card" style="margin-top:10px"><summary class="lab">Prompt (anche per creare le skill)</summary>
       ${Object.entries(P).map(([v, t]) => `<p class="note" style="margin:8px 0 0"><b>${esc(VAR_LABEL[v] || v)}</b></p><div class="prompt">${esc(t)}</div><button class="btn" data-copy="${esc(v)}">Copia</button>`).join("")}
-      <p class="note">Gem: in Gemini › Gem › Nuova Gem, incolla il prompt come istruzioni. Poi per ogni scena apri la Gem e allega l'immagine, senza copiare niente.</p>
+      <p class="note">Skill di Gemini: Impostazioni › Skill › nuova skill, incolla il prompt nelle istruzioni (una skill per prompt). Poi in una chat nuova scrivi / e il nome della skill, allega l'immagine e invia.</p>
     </details>`;
   items.forEach(async (it, i) => { const b = await gemImg(it.file); const el = $("#gt" + i); if (b && el) el.style.backgroundImage = `url(${URL.createObjectURL(b)})`; });
   document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyText(P[b.dataset.copy] || ""));
