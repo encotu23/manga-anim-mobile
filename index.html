@@ -542,7 +542,7 @@ const VAR_LABEL = {senza_balloon: "senza balloon", sfondo: "sfondo (senza person
 const gemCache = new Map();
 function gemImg(file) {
   const key = CH.id + "/" + file;
-  if (!gemCache.has(key)) gemCache.set(key, gh("GET", `/repos/${CFG.repo}/contents/${CH.id}/gemini/${file}.jpg`, null, true).catch(() => null));
+  if (!gemCache.has(key)) gemCache.set(key, gh("GET", `/repos/${CFG.repo}/contents/${CH.id}/gemini/${file}.png`, null, true).catch(() => null));
   return gemCache.get(key);
 }
 function fileToB64(f) {
@@ -586,7 +586,7 @@ function viewPulizia() {
     const it = items[+b.dataset.share], text = P[it.variant] || "";
     const blob = await gemImg(it.file);
     if (!blob) return toast("Immagine non disponibile: riprova tra poco");
-    const file = new File([blob], it.file + ".jpg", {type: "image/jpeg"});
+    const file = new File([blob], it.file + ".png", {type: "image/png"});     // lo stesso PNG del PC
     try {
       if (navigator.canShare && navigator.canShare({files: [file]})) {
         try { await navigator.clipboard.writeText(text); } catch {}       // se Gemini non prende il testo: incollalo
